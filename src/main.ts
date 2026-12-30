@@ -22,6 +22,7 @@ import { forToyBox, fullTray, toyBoxTray } from './game/toys';
 import { loadBest } from './game/rules';
 import { Input } from './input/input';
 import { Camera } from './render/camera';
+import { Pace } from './render/pace';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { linkBase, startPlatform } from './platform/platform';
@@ -54,9 +55,12 @@ const game = new Game({
   remixLevel: loadBest() === null ? 0 : undefined,
 });
 const cam = new Camera();
-// Players who ask for less motion get a gentler shake.
-if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) cam.shakeScale = 0.3;
 const fx = new Fx(createRng(seed ?? randomSeed()).next);
+// Players who ask for less motion get a gentler shake, and no flashes or freezes.
+if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+  cam.shakeScale = 0.3;
+  fx.calm = true;
+}
 const sfx = new Sfx();
 if (params.get('mute') === '1') sfx.muted = true;
 
@@ -252,11 +256,21 @@ function step(dt: number): void {
   hud.update();
 }
 
+const pace = new Pace();
 let last = performance.now();
 function frame(now: number): void {
-  const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+  const real = Math.max(0, (now - last) / 1000);
+  const dt = Math.min(0.05, real);
   last = now;
-  if (!manual) step(dt);
+  // Struggling to keep up: draw a little less finely rather than drop frames.
+  if (!manual && !document.hidden && pace.changed(real)) {
+    cam.quality = pace.quality;
+    resize();
+  }
+  // A big hit freezes the picture for a few frames.
+  const held = fx.calm ? 0 : Math.min(dt, fx.hitStop);
+  fx.hitStop -= held;
+  if (!manual && dt > held) step(dt - held);
   renderer.draw();
   requestAnimationFrame(frame);
 }

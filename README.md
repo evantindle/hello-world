@@ -171,7 +171,8 @@ src/
   fx/        jelly rails, particles, word pops, ball faces, and the director that turns game
              events into juice
   render/    camera (fits the screen, turns for portrait phones), table, toys, balls, cue,
-             preview, the table flip
+             preview, the table flip; the comic kit (halftone dots, bursts, focus lines), the
+             cached table picture and the frame rate guard
   audio/     the synthesizer
   ui/        HUD, menus (home, level select, cards), widgets (power dial, spin, toy box)
   platform/  web vs native app: haptics, sharing, the back button, save backup
@@ -179,6 +180,15 @@ tools/       the level solver, the Daily's table picker and the balance agents (
 docs/        the multiplayer design, the phone apps guide, these screenshots
 ios/ android/  the native app projects (Capacitor); assets/ holds their icon and splash art
 ```
+
+### Keeping it fast
+
+- The table is painted once and kept as a picture until it bends, wobbles or changes (`table_layer.ts`).
+- Words, puffs, flashes and the shine on the balls are drawn once and stamped (`comic.ts`).
+- Balls are drawn part-way between physics steps, so they move smoothly at 60 and 120 Hz.
+- A device that still cannot keep up gets a lower drawing resolution, if that helps (`pace.ts`).
+- Freezes on big hits, shake and focus lines are visual only: they never touch the physics, and are
+  toned down or off for players who ask their system for less motion.
 
 ### The Daily's tables
 

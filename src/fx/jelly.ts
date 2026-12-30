@@ -75,8 +75,9 @@ export class Jelly {
     this.energy = e;
   }
 
+  /** Wobbling enough to see (the last sliver of it, under a tenth of a pixel, is not). */
   get active(): boolean {
-    return this.energy > 0.05;
+    return this.energy > 0.7;
   }
 
   offset(vid: number): { x: number; y: number } {

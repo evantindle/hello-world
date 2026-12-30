@@ -2,6 +2,9 @@ import { TABLE_H, TABLE_W, VIEW_MARGIN } from '../config';
 import { damp } from '../core/easing';
 import type { Vec } from '../core/vec';
 
+/** Lands exactly on the target once it is as good as there. */
+const settle = (v: number, target: number, eps: number): number => (Math.abs(v - target) < eps ? target : v);
+
 /**
  * Fits the play area to the canvas (rotating 90deg on portrait screens), handles device
  * pixel ratio, cinematic zoom, and screen shake.
@@ -29,13 +32,16 @@ export class Camera {
   padLeft = 0;
   padRight = 0;
 
+  /** Drawing resolution, 0..1 of the usual: turned down on devices that cannot keep up. */
+  quality = 1;
+
   resize(cssW: number, cssH: number, dpr: number): void {
     this.cssW = Math.max(1, cssW);
     this.cssH = Math.max(1, cssH);
     // Cap the backing store around 3.6 megapixels: huge high-DPI screens stay smooth, and the
     // cartoon art does not need more.
     const cap = Math.sqrt(3.6e6 / (this.cssW * this.cssH));
-    this.dpr = Math.max(1, Math.min(2, dpr, cap));
+    this.dpr = Math.max(1, Math.min(2, dpr, cap) * this.quality);
     this.rotated = this.cssH > this.cssW * 1.15;
     const vw = TABLE_W + 2 * VIEW_MARGIN;
     const vh = TABLE_H + 2 * VIEW_MARGIN;
@@ -77,9 +83,9 @@ export class Camera {
   }
 
   update(dt: number, rand: () => number): void {
-    this.zoom = damp(this.zoom, this.zoomTarget, 5, dt);
-    this.focusX = damp(this.focusX, this.focusTargetX, 5, dt);
-    this.focusY = damp(this.focusY, this.focusTargetY, 5, dt);
+    this.zoom = settle(damp(this.zoom, this.zoomTarget, 5, dt), this.zoomTarget, 4e-4);
+    this.focusX = settle(damp(this.focusX, this.focusTargetX, 5, dt), this.focusTargetX, 0.1);
+    this.focusY = settle(damp(this.focusY, this.focusTargetY, 5, dt), this.focusTargetY, 0.1);
     this.trauma = Math.max(0, this.trauma - dt * 1.6);
     const s = this.trauma * this.trauma;
     const mag = 28 * s;
@@ -102,6 +108,47 @@ export class Camera {
     ctx.rotate(this.shakeRot);
     ctx.scale(s, s);
     ctx.translate(-this.focusX, -this.focusY);
+  }
+
+  /** At rest: no zoom, no shake, centred on the table. */
+  get atHome(): boolean {
+    return (
+      this.zoom === 1 &&
+      this.focusX === TABLE_W / 2 &&
+      this.focusY === TABLE_H / 2 &&
+      this.shakeX === 0 &&
+      this.shakeY === 0 &&
+      this.shakeRot === 0
+    );
+  }
+
+  /** Changes whenever the view at rest does (a resize, new HUD bars). */
+  get homeKey(): string {
+    return [this.cssW, this.cssH, this.dpr, this.fitScale, this.centerX, this.centerY].join();
+  }
+
+  /** The world transform with the camera at rest. */
+  applyHome(ctx: CanvasRenderingContext2D): void {
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.translate(this.centerX, this.centerY);
+    if (this.rotated) ctx.rotate(Math.PI / 2);
+    ctx.scale(this.fitScale, this.fitScale);
+    ctx.translate(-TABLE_W / 2, -TABLE_H / 2);
+  }
+
+  /** Undoes applyHome: canvas px with the camera at rest -> world units, as a 2D matrix. */
+  homeInverse(): [number, number, number, number, number, number] {
+    const k = 1 / (this.fitScale * this.dpr);
+    const cx = this.centerX * this.dpr * k;
+    const cy = this.centerY * this.dpr * k;
+    return this.rotated
+      ? [0, -k, k, 0, TABLE_W / 2 - cy, TABLE_H / 2 + cx]
+      : [k, 0, 0, k, TABLE_W / 2 - cx, TABLE_H / 2 - cy];
+  }
+
+  /** Canvas px per world unit with the camera at rest. */
+  get homeScale(): number {
+    return this.fitScale * this.dpr;
   }
 
   /** CSS px (relative to the canvas) -> world units. Ignores shake on purpose. */

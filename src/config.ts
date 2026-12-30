@@ -192,7 +192,7 @@ export const COLORS = {
   ink: '#1c1233',
   bgA: '#35205f',
   bgB: '#2b1850',
-  felt: '#19a67f',
+  felt: '#1fb98c',
   feltLight: '#2fcf9f',
   feltDark: '#0f7a5e',
   cushion: '#0c6a51',

@@ -37,6 +37,8 @@ export interface BallFx {
   sunk: boolean;
   /** Seconds left of popping out of a portal or a black hole (the ball grows back to size). */
   grow: number;
+  /** Where it has just been, oldest first, as x, y pairs (a fast ball's trail). */
+  trail: number[];
   /** Cue ball eyes. */
   lookX: number;
   lookY: number;
@@ -94,6 +96,7 @@ function fresh(rand: () => number): BallFx {
     sink: null,
     sunk: false,
     grow: 0,
+    trail: [],
     lookX: 0,
     lookY: 0,
     blink: 0,
@@ -199,6 +202,7 @@ export class BallFxStore {
           f.sunk = true;
         }
       }
+      track(f, b, dt);
       if (b.active) {
         f.sunk = false;
         // Decals follow the ball's spin, not its travel: v - slip (the same thing without English).
@@ -262,6 +266,28 @@ export class BallFxStore {
     f.lookX = damp(f.lookX, tx, 14, dt);
     f.lookY = damp(f.lookY, ty, 14, dt);
   }
+}
+
+/** How many points a trail keeps, and the time between them. */
+const TRAIL = 9;
+
+/** Balls faster than TRAIL_V leave a trail; it catches up with them as they slow. */
+const TRAIL_V = 420;
+
+function track(f: BallFx, b: Ball, dt: number): void {
+  const t = f.trail;
+  if (!b.active || dt <= 0) {
+    if (!b.active) t.length = 0;
+    return;
+  }
+  const n = t.length;
+  const jump = n > 0 ? Math.hypot(b.x - t[n - 2]!, b.y - t[n - 1]!) : 0;
+  // Through a portal, or put somewhere else entirely.
+  if (jump > 140) t.length = 0;
+  if (Math.hypot(b.vx, b.vy) > TRAIL_V) {
+    if (n === 0 || jump > 9) t.push(b.x, b.y);
+    if (t.length > 2 * TRAIL) t.splice(0, 2);
+  } else if (t.length) t.splice(0, 2);
 }
 
 /**

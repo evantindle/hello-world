@@ -326,6 +326,8 @@ export class Game implements ReshapeHost {
   private dirty = false;
   private lastSetup: GameSetup | null = null;
   private acc = 0;
+  /** Where every ball was before the latest physics step, as x, y pairs (for drawing between steps). */
+  stepFrom: number[] = [];
   private evs: PhysEvent[] = [];
   private readonly persist: boolean;
 
@@ -567,6 +569,7 @@ export class Game implements ReshapeHost {
         break;
       case 'sim': {
         this.acc = 0;
+        this.stepFrom = [];
         this.potted = [];
         this.scratched = false;
         this.scratchPocket = null;
@@ -610,6 +613,23 @@ export class Game implements ReshapeHost {
         break;
     }
     this.events.emit('phase', { from, to });
+  }
+
+  /** How far the clock is into the next physics step, 0..1, while balls are rolling; else null. */
+  get stepBlend(): number | null {
+    return this.simulating && !this.world.stopped && this.stepFrom.length === 2 * this.balls.length
+      ? Math.min(1, this.acc / H)
+      : null;
+  }
+
+  private step(): void {
+    this.evs.length = 0;
+    this.balls.forEach((b, i) => {
+      this.stepFrom[2 * i] = b.x;
+      this.stepFrom[2 * i + 1] = b.y;
+    });
+    this.stepFrom.length = 2 * this.balls.length;
+    stepWorld(this.world, H, this.evs);
   }
 
   /** Advance by one frame of real time. */
@@ -730,8 +750,7 @@ export class Game implements ReshapeHost {
     this.acc += dt;
     let steps = 0;
     while (this.acc >= H && steps < 48) {
-      this.evs.length = 0;
-      stepWorld(this.world, H, this.evs);
+      this.step();
       for (const e of this.evs) this.onPhys(e);
       this.acc -= H;
       steps++;
@@ -964,6 +983,7 @@ export class Game implements ReshapeHost {
     );
     this.world = world;
     this.acc = 0;
+    this.stepFrom = [];
     this.enter('replay');
     const cue = this.cue;
     this.events.emit('strike', { power: r.src.shot.p / 1000, x: cue.x, y: cue.y, dx, dy, speed });
@@ -983,8 +1003,7 @@ export class Game implements ReshapeHost {
     }
     this.acc += dt;
     for (let steps = 0; this.acc >= H && steps < 48; steps++) {
-      this.evs.length = 0;
-      stepWorld(this.world, H, this.evs);
+      this.step();
       for (const e of this.evs) this.events.emit('phys', e);
       this.acc -= H;
       if (this.world.stopped) {
@@ -1004,6 +1023,7 @@ export class Game implements ReshapeHost {
     this.aim = r.aim;
     this.world = r.world;
     this.acc = 0;
+    this.stepFrom = [];
     const from = this.phase;
     this.phase = r.phase;
     // Past any intro animations of the phase it returns to.

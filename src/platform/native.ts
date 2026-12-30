@@ -52,6 +52,10 @@ export async function startNative(app: NativeApp): Promise<void> {
   await restoreSave();
 
   platform.tick = () => void Haptics.impact({ style: ImpactStyle.Light }).catch(() => {});
+  platform.thump = (k) => {
+    const style = k > 0.66 ? ImpactStyle.Heavy : k > 0.33 ? ImpactStyle.Medium : ImpactStyle.Light;
+    void Haptics.impact({ style }).catch(() => {});
+  };
   platform.share = async (d) => {
     try {
       await Share.share({ title: d.title, text: d.text, url: d.url, dialogTitle: 'Share this shot' });

@@ -31,6 +31,16 @@ export const platform = {
       // Not allowed here.
     }
   },
+  /** The weight of a hit in the hand, 0..1 (a SMACK, a ball going down). */
+  thump(strength: number): void {
+    // Browsers refuse until the page has been tapped (a shared shot plays by itself).
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+    try {
+      navigator.vibrate?.(Math.round(10 + 25 * strength));
+    } catch {
+      // Not allowed here.
+    }
+  },
   /** The system share sheet: true if it was shown (or the player closed it), false if there is none. */
   share: null as null | ((d: { title: string; text: string; url: string }) => Promise<boolean>),
 };
