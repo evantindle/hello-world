@@ -4,6 +4,7 @@ import { createRng, randomSeed } from './core/rng';
 import { installDebugApi } from './debug/api';
 import { Director } from './fx/director';
 import { Fx } from './fx/fx';
+import { DailyBook, dailySetup, dayNumber, resumeGame } from './game/daily';
 import { Autopilot } from './game/demo';
 import { Game, type GameSetup } from './game/game';
 import { levelById } from './game/levels/rec-room';
@@ -79,11 +80,50 @@ const toyBoxSetup = (): GameSetup => ({
   tray: toyBoxTray(),
   name: 'TOY BOX',
 });
+// The Daily. For testing, ?dev=1&day=12 plays another day's table (and keeps no record of it).
+const testDay = params.get('dev') === '1' ? Math.floor(Number(params.get('day'))) : 0;
+const book = new DailyBook(!(testDay > 0));
+const today = (): number => (testDay > 0 ? testDay : dayNumber());
+const finishedToday = (): boolean => book.status(today()).state === 'done';
+/** The day on the table (it can outlast midnight). */
+let playing = 0;
+const openDaily = () => {
+  playing = today();
+  book.refresh();
+  const { state } = book.status(playing);
+  if (state === 'new') {
+    game.prepare(dailySetup(playing));
+    hud.openDaily();
+    return;
+  }
+  // Back to where it was left, or to how it ended.
+  resumeGame(game, dailySetup(playing), book.strokes(playing));
+  if (game.phase === 'over') {
+    book.finished(playing, game);
+    hud.showOver(game.lastOver!);
+  }
+};
+game.events.on('strike', () => {
+  if (game.rules.mode === 'daily') book.struck(playing, game);
+});
+game.events.on('gameOver', () => {
+  if (game.rules.mode === 'daily') book.finished(playing, game);
+});
+const shareLink = async (): Promise<string | null> => {
+  const rec = game.history[game.history.length - 1];
+  if (!rec) return null;
+  return shareUrl(await encodeShot(sharedFromRecord(rec, game.rules.mode, game.tableName)), linkBase());
+};
 // A shared shot's link stays in the address bar only while it is being watched.
 const forgetLink = () => {
   if (location.hash) history.replaceState(null, '', location.pathname + location.search);
 };
-const hud = new Hud(hudRoot, game, {
+const hud: Hud = new Hud(hudRoot, game, {
+  daily: openDaily,
+  dailyView: () => {
+    const day = game.phase !== 'title' && game.rules.mode === 'daily' ? playing : today();
+    return { day, status: book.status(day), stats: book.stats(day) };
+  },
   freePlay: () => {
     // The game dealt at boot waits on the title screen; after that, every Free Play is a new deal.
     if (game.phase === 'title' && game.rules.mode === 'free' && game.shots === 0 && !game.lastOver)
@@ -104,12 +144,8 @@ const hud = new Hud(hudRoot, game, {
     game.load({ ...toyBoxSetup(), table, balls: s.pre.balls, name: s.name ?? 'TOY BOX' });
   },
   leaveViewer: forgetLink,
-  shareLink: async () => {
-    const rec = game.history[game.history.length - 1];
-    if (!rec) return null;
-    const code = await encodeShot(sharedFromRecord(rec, game.rules.mode, game.tableName));
-    return shareUrl(code, linkBase());
-  },
+  pageLink: () => linkBase().origin + linkBase().pathname,
+  shareLink,
   toggleMute,
   isMuted: () => sfx.muted,
   gesture,
@@ -129,6 +165,12 @@ const openLink = async (): Promise<boolean> => {
   const code = codeFromHash(location.hash);
   if (!code) return false;
   const shot = await decodeShot(code);
+  if (shot?.mode === 'daily' && shot.pre.seed === dailySetup(today()).seed && !finishedToday()) {
+    // Watching it would give today's table away.
+    forgetLink();
+    hud.toast("PLAY TODAY'S DAILY FIRST!", 'wow');
+    return false;
+  }
   if (shot) hud.openViewer(shot);
   else {
     forgetLink();
@@ -234,10 +276,6 @@ installDebugApi({
     if (def) hud.openLevel(def);
     return !!def;
   },
-  shareLink: async () => {
-    const rec = game.history[game.history.length - 1];
-    if (!rec) return null;
-    return shareUrl(await encodeShot(sharedFromRecord(rec, game.rules.mode, game.tableName)), linkBase());
-  },
+  shareLink,
   toyBox: () => game.load(toyBoxSetup()),
 });

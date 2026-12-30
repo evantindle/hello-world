@@ -114,7 +114,7 @@ export class Director {
       if (
         to === 'spin' &&
         game.shots === 0 &&
-        game.rules.mode === 'free' &&
+        (game.rules.mode === 'free' || game.rules.mode === 'daily') &&
         game.tableName &&
         game.tableName !== 'THE CLASSIC'
       ) {
@@ -523,7 +523,7 @@ export class Director {
       const k = res.potted.length;
       if (res.scratch && res.penalty) {
         sfx.trombone();
-        hud.toast('SCRATCH! +1', 'bad');
+        hud.toast(game.rules.mode === 'daily' ? 'SCRATCH! -1' : 'SCRATCH! +1', 'bad');
       } else if (res.scratch) hud.toast('IN YOU GO!', 'wow');
       if (k >= 2) {
         hud.toast(k === 2 ? 'DOUBLE GULP!' : k === 3 ? 'TRIPLE GULP!' : `MEGA GULP ×${k}!`, 'wow');

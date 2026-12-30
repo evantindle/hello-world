@@ -16,6 +16,7 @@
     "test:e2e": "playwright test",
     "check": "npm run typecheck && npm run lint && npm run test",
     "balance": "vitest run --config vitest.tools.config.ts tools/balance.tool.ts --silent=false",
+    "daily": "vitest run --config vitest.tools.config.ts tools/daily.tool.ts --silent=false",
     "solve": "vitest run --config vitest.tools.config.ts tools/solve.tool.ts --silent=false",
     "cap:sync": "npm run build && cap sync",
     "cap:ios": "npm run cap:sync && cap open ios",

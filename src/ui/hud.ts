@@ -4,6 +4,8 @@ import { goalText } from '../game/goals';
 import { levelById, REC_ROOM } from '../game/levels/rec-room';
 import type { LevelDef } from '../game/levels/types';
 import { loadProgress } from '../game/progress';
+import { resultText, untilNext } from '../game/daily';
+import { clockText, dailyCard, dailyIntroCard, dailyLine, type DailyView } from './screens/daily';
 import { button, el, setShown, starRow } from './dom';
 import { PHYSICS_VERSION } from '../config';
 import type { SharedShot } from '../game/share';
@@ -45,6 +47,10 @@ const ICON_RESTART =
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.1-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M4 3.5v5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 export interface HudHooks {
+  /** Today's Daily: start it, pick it up again, or see how it went. */
+  daily: () => void;
+  /** Where the player stands with the Daily on the table (or today's, from the menus). */
+  dailyView: () => DailyView;
   /** Start (or deal) a Free Play game. */
   freePlay: () => void;
   /** Set a Classic level up behind its intro card. */
@@ -66,6 +72,8 @@ export interface HudHooks {
   playShared: (s: SharedShot) => void;
   /** The viewer was left (forget the link). */
   leaveViewer: () => void;
+  /** The game's own address, to go with a shared score. */
+  pageLink: () => string;
   /** A link to the last shot, or null. */
   shareLink: () => Promise<string | null>;
   toggleMute: () => boolean;
@@ -82,6 +90,7 @@ type Screen = 'home' | 'levels' | 'intro' | 'play' | 'viewer';
 
 /** The DOM overlay: counters, meters, buttons, toasts, the menu screens and the end cards. */
 export class Hud {
+  private strokesLabel: HTMLElement;
   private strokes: HTMLElement;
   private strokesSub: HTMLElement;
   private styleNum: HTMLElement;
@@ -143,7 +152,8 @@ export class Hud {
     const top = el('div', 'hud-top');
     const left = el('div', 'top-left');
     const sc = el('div', 'card score');
-    sc.append(el('div', 'label', 'STROKES'));
+    this.strokesLabel = el('div', 'label', 'STROKES');
+    sc.append(this.strokesLabel);
     this.strokes = el('div', 'value', '0');
     this.strokesSub = el('div', 'sub', '');
     this.styleNum = el('div', 'sub style', '');
@@ -263,6 +273,7 @@ export class Hud {
       fn();
     };
     this.home = new HomeScreen({
+      daily: tap(() => this.hooks.daily()),
       freePlay: tap(() => this.hooks.freePlay()),
       classic: tap(() => this.showLevels()),
       toyBox: tap(() => this.hooks.toyBox()),
@@ -374,11 +385,16 @@ export class Hud {
     this.showHome();
   }
 
-  /** A link to the last shot: the share sheet on phones, else the clipboard, else a box to copy from. */
+  /** A link to the last shot. */
   private async share(): Promise<void> {
     const url = await this.hooks.shareLink();
-    if (!url) return;
-    const data = { title: 'Bendy Billiards', text: 'Look at this shot!', url };
+    if (url) await this.send('Look at this shot!', url, false);
+  }
+
+  /** Sends a message with a link: the share sheet on phones, else the clipboard (the link alone,
+   * unless `whole`), else a box to copy from. */
+  private async send(text: string, url: string, whole: boolean): Promise<void> {
+    const data = { title: 'Bendy Billiards', text, url };
     if (platform.share && (await platform.share(data))) return;
     const nav = navigator as Navigator & { share?: (d: ShareData) => Promise<void> };
     if (nav.share && window.matchMedia('(pointer: coarse)').matches) {
@@ -389,11 +405,12 @@ export class Hud {
         if (e instanceof DOMException && e.name === 'AbortError') return;
       }
     }
+    const copy = whole ? `${text}\n${url}` : url;
     try {
-      await navigator.clipboard.writeText(url);
-      this.toast('LINK COPIED!', 'good');
+      await navigator.clipboard.writeText(copy);
+      this.toast(whole ? 'COPIED! GO SHOW OFF' : 'LINK COPIED!', 'good');
     } catch {
-      this.showShareBox(url);
+      this.showShareBox(copy, whole);
     }
   }
 
@@ -404,13 +421,20 @@ export class Hud {
     return true;
   }
 
-  private showShareBox(url: string): void {
+  private showShareBox(url: string, result: boolean): void {
     const card = el('div', 'over-card share-card');
     card.append(
-      el('div', 'over-kicker', 'SHARE THIS SHOT'),
-      el('p', 'share-blurb', 'Anyone with this link watches this exact shot, then can play the table.'),
+      el('div', 'over-kicker', result ? 'SHARE YOUR SCORE' : 'SHARE THIS SHOT'),
+      el(
+        'p',
+        'share-blurb',
+        result
+          ? 'Copy this and send it to a friend. It gives nothing away.'
+          : 'Anyone with this link watches this exact shot, then can play the table.',
+      ),
     );
-    const input = el('input', 'share-url') as HTMLInputElement;
+    const input = result ? el('textarea', 'share-url') : el('input', 'share-url');
+    if (input instanceof HTMLTextAreaElement) input.rows = url.split('\n').length;
     input.readOnly = true;
     input.value = url;
     input.addEventListener('focus', () => input.select());
@@ -418,7 +442,7 @@ export class Hud {
     const close = () => setShown(this.shareBox, false);
     row.append(
       button('btn back', 'CLOSE', 'Close', close),
-      button('btn big play', 'COPY', 'Copy the link', () => {
+      button('btn big play', 'COPY', 'Copy', () => {
         input.select();
         let ok = false;
         try {
@@ -427,7 +451,7 @@ export class Hud {
           // Not allowed here: the link is selected, ready to copy by hand.
         }
         if (ok) {
-          this.toast('LINK COPIED!', 'good');
+          this.toast('COPIED!', 'good');
           close();
         }
       }),
@@ -441,6 +465,22 @@ export class Hud {
   showHome(): void {
     this.screen = 'home';
     this.home.setStars(starsEarned(loadProgress()), REC_ROOM.length * 3);
+  }
+
+  /** The Daily's intro card, with today's table set up behind it. */
+  openDaily(): void {
+    this.screen = 'intro';
+    const tap = (fn: () => void) => () => {
+      this.hooks.gesture();
+      this.hooks.press();
+      fn();
+    };
+    this.intro.replaceChildren(
+      dailyIntroCard(this.hooks.dailyView(), this.game.tableName ?? '', {
+        play: tap(() => this.hooks.start()),
+        home: tap(() => this.toMenu()),
+      }),
+    );
   }
 
   showLevels(): void {
@@ -476,8 +516,10 @@ export class Hud {
     else if (g.charging) g.cancelShot();
     else if (this.screen === 'viewer') this.leaveViewer();
     else if (this.screen === 'play') this.toMenu();
-    else if (this.screen === 'intro') this.showLevels();
-    else if (this.screen === 'levels') this.showHome();
+    else if (this.screen === 'intro') {
+      if (g.rules.mode === 'daily') this.toMenu();
+      else this.showLevels();
+    } else if (this.screen === 'levels') this.showHome();
     else return false;
     this.hooks.press();
     return true;
@@ -569,10 +611,13 @@ export class Hud {
     setShown(this.over, g.phase === 'over' && this.overReady);
     const classic = g.rules.mode === 'classic';
     const toybox = g.rules.mode === 'toybox';
+    const daily = g.rules.mode === 'daily';
     const def = classic && g.levelId ? levelById(g.levelId) : undefined;
     this.root.classList.toggle('menu', menu || viewing);
     this.root.classList.toggle('classic', classic);
     this.root.classList.toggle('toybox', toybox);
+    this.root.classList.toggle('daily', daily);
+    this.syncDaily(menu);
     // The viewer's panel, and its warning if this copy plays the shot out differently.
     this.viewer.classList.toggle('hidden', !viewing);
     this.viewerNote.classList.toggle(
@@ -583,7 +628,8 @@ export class Hud {
     const sb = this.sideBtns;
     sb.stop.classList.toggle('show', g.phase === 'replay' && !viewing);
     sb.replay.classList.toggle('show', planning0 && g.canReplay);
-    sb.share.classList.toggle('show', planning0 && g.history.length > 0);
+    // A link to a Daily shot would give the table away: only once it is over (on the end card).
+    sb.share.classList.toggle('show', planning0 && g.history.length > 0 && !daily);
     sb.rewind.classList.toggle('show', planning0 && g.canRewind);
     sb.respin.classList.toggle('show', planning0 && g.canRespin);
     sb.pack.classList.toggle(
@@ -591,7 +637,10 @@ export class Hud {
       planning0 && toybox && g.table.parts.some((p) => p.placed !== undefined),
     );
     const limit = g.rules.shotLimit;
-    const scoreText = classic && limit !== null ? `${g.score}/${limit}` : String(g.score);
+    const label = daily ? 'HITS' : 'STROKES';
+    if (this.strokesLabel.textContent !== label) this.strokesLabel.textContent = label;
+    const taken = daily ? g.shots : g.score;
+    const scoreText = (classic || daily) && limit !== null ? `${taken}/${limit}` : String(taken);
     if (scoreText !== this.lastScore) {
       this.strokes.textContent = scoreText;
       if (this.lastScore !== '') this.punch(this.strokes);
@@ -616,11 +665,11 @@ export class Hud {
     const goal = classic && g.rules.goal ? `GOAL: ${goalText(g.rules.goal)}` : '';
     if (this.goal.textContent !== goal) this.goal.textContent = goal;
     this.goal.classList.toggle('show', goal !== '' && inPlay);
-    // Classic: the next stroke's angle, while there is a next stroke.
-    const nextA = classic ? g.nextAngle : null;
+    // Classic and the Daily: the next stroke's angle, while there is a next stroke.
+    const nextA = classic || daily ? g.nextAngle : null;
     const showNext =
-      nextA !== null && (g.phase === 'spin' || g.phase === 'plan') && limit !== null && g.score + 1 < limit;
-    this.next.hidden = !classic;
+      nextA !== null && (g.phase === 'spin' || g.phase === 'plan') && limit !== null && taken + 1 < limit;
+    this.next.hidden = !classic && !daily;
     this.next.classList.toggle('show', showNext);
     if (showNext) {
       const deg = ((nextA + this.hooks.screenTurn()) * 180) / Math.PI;
@@ -631,8 +680,19 @@ export class Hud {
     this.ff.classList.toggle('show', simming);
     this.ff.classList.toggle('on', simming && g.ff);
     const rec = def ? loadProgress().levels[def.id] : undefined;
-    const bestText = classic ? (rec ? starRow(rec.stars) : '☆☆☆') : g.best === null ? '–' : String(g.best);
+    const bestLabel = daily ? 'SCORE' : 'BEST';
+    if (this.bestLabel.textContent !== bestLabel) this.bestLabel.textContent = bestLabel;
+    const bestText = classic
+      ? rec
+        ? starRow(rec.stars)
+        : '☆☆☆'
+      : daily
+        ? String(g.tally)
+        : g.best === null
+          ? '–'
+          : String(g.best);
     if (bestText !== this.lastBest) {
+      if (daily && g.shots > 0) this.punch(this.best);
       this.best.textContent = bestText;
       this.best.classList.toggle('stars', classic);
       this.lastBest = bestText;
@@ -727,6 +787,7 @@ export class Hud {
   showOver(info: GameOverInfo): void {
     const def = info.levelId ? levelById(info.levelId) : undefined;
     if (def) this.showLevelOver(def, info);
+    else if (this.game.rules.mode === 'daily') this.showDailyOver();
     else this.showFreeOver(info);
     this.overReady = true;
     setShown(this.over, true);
@@ -754,6 +815,35 @@ export class Hud {
         watch: () => this.game.replay(),
       }),
     );
+  }
+
+  private showDailyOver(): void {
+    const view = this.hooks.dailyView();
+    if (view.status.state !== 'done') return;
+    const { result } = view.status;
+    const tap = (fn: () => void) => () => {
+      this.hooks.gesture();
+      this.hooks.press();
+      fn();
+    };
+    this.over.replaceChildren(
+      dailyCard(view, result, {
+        home: tap(() => this.toMenu()),
+        share: tap(() => void this.send(resultText(view.day, result), this.hooks.pageLink(), true)),
+        watch: this.game.canReplay ? () => this.game.replay() : null,
+        shareShot: this.game.canReplay ? tap(() => void this.share()) : null,
+      }),
+    );
+  }
+
+  /** The Daily's words on the home screen, and the countdown on its end card. */
+  private syncDaily(menu: boolean): void {
+    if (menu && this.screen === 'home') this.home.setDaily(dailyLine(this.hooks.dailyView()));
+    else if (this.overReady) {
+      const clock = this.over.querySelector('.daily-clock');
+      const left = clockText(untilNext());
+      if (clock && clock.textContent !== left) clock.textContent = left;
+    }
   }
 
   private showFreeOver(info: GameOverInfo): void {

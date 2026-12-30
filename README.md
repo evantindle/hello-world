@@ -6,7 +6,18 @@ then pick how hard (and with how much spin) to smack the ball.
 
 ![A remixed diamond-shaped table with snapping chomper pockets; the dashed preview shows the cue ball banking into the rack](docs/freeplay.jpg)
 
-## Three ways to play
+## Four ways to play
+
+**The Daily.** One table a day, the same for everyone, with the same spins. Three hits, one try:
+sink as many of the ten balls as you can (a scratch costs one). Then see how you did against the
+house, keep your streak going, and share your score without giving the table away:
+
+```
+Bendy Billiards #12 · 7/10
+🎱🎱🎱
+🎱
+🎱🎱🎱
+```
 
 **Free Play.** Clear all ten balls in as few strokes as you can (par is 20). Every game deals a
 remixed table: a named shape (the Diamond, the Bowtie, the L...) plus a couple of twists, such as
@@ -106,6 +117,7 @@ URL parameters, handy for sharing or debugging:
 | `?toys=1`      | Free Play with one of every toy in the box |
 | `?level=rr-05` | Straight to a Classic level's intro card   |
 | `?dev=1`       | Every Classic level unlocked               |
+| `?dev=1&day=9` | Another day's Daily (nothing is saved)     |
 | `?demo=1`      | Attract mode: the game plays itself        |
 | `?mute=1`      | Start muted                                |
 | `#s=...`       | A shared shot (made by SHARE)              |
@@ -118,6 +130,7 @@ npm run test:e2e   # browser tests (Playwright)
 npm run check      # typecheck + lint + unit tests
 npm run solve      # find recorded solutions for Classic levels (LEVEL=rr-07 for one)
 npm run balance    # play-testing agents for Free Play balance
+npm run daily      # pick and play-test a year of Daily tables (takes half an hour)
 ```
 
 The unit tests cover physics, toys, pockets, fields and teleports, plus:
@@ -127,6 +140,7 @@ The unit tests cover physics, toys, pockets, fields and teleports, plus:
 - replays and share links
 - the match rules
 - every Classic level's recorded solution, replayed through the real game
+- the Daily: its calendar, saved progress, streaks, and that its tables are still the vetted ones
 
 The browser tests drive the game through a small debug surface on `window.__bendy`. It can step
 time, force spins, bend, place toys, shoot, replay and share. See `src/debug/api.ts`.
@@ -152,7 +166,7 @@ src/
              bumpers; pockets and their traits; fields, portals, felt; English; the turn log
   geom/      polygon maths, the table model, toys compiled into colliders, the guide ray
   game/      the game state machine, bending and toy placement, rulesets, the shot preview, the
-             remix, Classic goals, progress and levels (levels/), replays and share links,
+             remix, the Daily, Classic goals, progress and levels (levels/), replays and share links,
              match rules for multiplayer, records and save states
   fx/        jelly rails, particles, word pops, ball faces, and the director that turns game
              events into juice
@@ -161,10 +175,20 @@ src/
   audio/     the synthesizer
   ui/        HUD, menus (home, level select, cards), widgets (power dial, spin, toy box)
   platform/  web vs native app: haptics, sharing, the back button, save backup
-tools/       the level solver and the balance agents (run with Vitest, not part of npm test)
+tools/       the level solver, the Daily's table picker and the balance agents (run with Vitest, not part of npm test)
 docs/        the multiplayer design, the phone apps guide, these screenshots
 ios/ android/  the native app projects (Capacitor); assets/ holds their icon and splash art
 ```
+
+### The Daily's tables
+
+`src/game/daily-tables.ts` lists 52 weeks of tables, then goes round again. `npm run daily` picks
+them: it deals candidates and has them played by a casual player who reads only the aim line (at most
+2 of 10 games may sink nothing) and by a much better one, whose score becomes the house's. Tables get
+busier through the week. A change to the physics or the remixes changes every table, so a unit test
+fails until the list has been made again. Day 1 is `FIRST_DAY` in `src/game/daily.ts`.
+
+There is no server: results live in the player's browser, and the day changes at their own midnight.
 
 Physics and game logic never touch the DOM, so they are unit-tested in Node.
 
