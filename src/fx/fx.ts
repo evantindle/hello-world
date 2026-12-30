@@ -17,6 +17,16 @@ export class Fx {
   time = 0;
   /** White flash overlay after a strike, 0..1. */
   flash = 0;
+  /** Go easy: no flashes, freezes or focus lines (for people who ask for less motion). */
+  calm = false;
+  /** Seconds the picture still holds dead still, for the weight of a hit. */
+  hitStop = 0;
+  /** Focus lines rushing in on a point for a moment after a big hit. */
+  focus: { x: number; y: number; t: number; dur: number; color: string } | null = null;
+  /** What the slow-motion focus lines point at. */
+  focusOn: { x: number; y: number } | null = null;
+  /** Wall-clock seconds, for flip-book effects that slow motion must not slow. */
+  realTime = 0;
   vignette = 0;
   vignetteTarget = 0;
   /** Per vertex id: seconds of red "nope" flash left. */
@@ -76,7 +86,14 @@ export class Fx {
     this.vignette = 0;
     this.vignetteTarget = 0;
     this.flash = 0;
+    this.hitStop = 0;
+    this.focus = null;
     this.flip = null;
+  }
+
+  /** Focus lines on (x, y) for `dur` seconds. */
+  focusOnHit(x: number, y: number, dur: number, color = '#fffaf0'): void {
+    if (!this.calm) this.focus = { x, y, t: 0, dur, color };
   }
 
   /** Flips the table: every ball on it is thrown up the screen, to fall back down past it. */
@@ -116,6 +133,9 @@ export class Fx {
       }
     }
     this.time += dt;
+    this.realTime += dtReal;
+    if (this.focus && (this.focus.t += dtReal) >= this.focus.dur) this.focus = null;
+    this.focusOn = game.slowmo ? (game.balls.find((b) => b.kind === 'object' && b.active) ?? null) : this.focusOn;
     this.jelly.sync(game.table);
     this.jelly.update(dt);
     this.particles.down = this.down;

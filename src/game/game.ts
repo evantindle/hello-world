@@ -97,7 +97,8 @@ export interface TurnResult {
 }
 
 export interface GameOverInfo {
-  /** Free Play always ends in a win (the table is cleared); a Classic level can be lost. */
+  /** Free Play always ends in a win (the table is cleared); a Classic level can be lost, and so
+   * can a Daily that sinks nothing. */
   result: 'win' | 'fail';
   /** Why a Classic level was lost. */
   reason: string | null;
@@ -107,6 +108,8 @@ export interface GameOverInfo {
   shotLimit: number | null;
   tokensSpent: number;
   score: number;
+  /** The Daily's score: balls sunk, less one per scratch. */
+  tally: number;
   shots: number;
   penalties: number;
   par: number;
@@ -323,6 +326,8 @@ export class Game implements ReshapeHost {
   private dirty = false;
   private lastSetup: GameSetup | null = null;
   private acc = 0;
+  /** Where every ball was before the latest physics step, as x, y pairs (for drawing between steps). */
+  stepFrom: number[] = [];
   private evs: PhysEvent[] = [];
   private readonly persist: boolean;
 
@@ -352,11 +357,31 @@ export class Game implements ReshapeHost {
     return this.shots + this.penalties;
   }
 
+  /** Object balls in the pockets (not the ones broken or blown up). */
+  get sunk(): number {
+    return this.balls.filter((b) => b.kind === 'object' && b.gone === 'pocketed').length;
+  }
+
+  /** The Daily's score: balls sunk, less one for every scratch. */
+  get tally(): number {
+    return Math.max(0, this.sunk - this.penalties);
+  }
+
+  /** The Daily has no more hits (or nothing left to hit). */
+  private get dailyDone(): boolean {
+    return this.shots >= (this.rules.shotLimit ?? Infinity) || this.objectsLeft === 0;
+  }
+
+  /** Every stroke so far, with the one being played right now if there is one. */
+  get strokesSoFar(): Pick<TurnRecord, 'edits' | 'shot'>[] {
+    return this.pending ? [...this.history, this.pending] : [...this.history];
+  }
+
   get par(): number {
     return this.rules.par ?? PAR;
   }
 
-  /** The angle the NEXT stroke will spin to, when the rules make it knowable (Classic). */
+  /** The angle the NEXT stroke will spin to, when the rules make it knowable (Classic, the Daily). */
   get nextAngle(): number | null {
     return this.angleFor(this.shots + 1, false);
   }
@@ -476,6 +501,8 @@ export class Game implements ReshapeHost {
 
   /** Title screen -> first spin. */
   start(): void {
+    // A Daily that was left part-way is picked up from its save, never from here.
+    if (this.rules.mode === 'daily' && this.shots > 0) return;
     if (this.phase === 'title') this.enter('spin');
   }
 
@@ -493,8 +520,11 @@ export class Game implements ReshapeHost {
   }
 
   /** The same kind of game again (same rules and layout), with a new seed unless given one. A
-   * Classic level keeps its own seed (its respawns and black holes are part of the puzzle). */
+   * Classic level keeps its own seed (its respawns and black holes are part of the puzzle). The
+   * Daily has no second go. */
   restart(seed?: number): void {
+    // One try a day.
+    if (this.rules.mode === 'daily') return;
     const last = this.lastSetup ?? { rules: this.rules, seed: 0 };
     const keep = this.rules.mode === 'classic';
     this.load({ ...last, seed: seed ?? (keep ? last.seed : randomSeed()) });
@@ -539,6 +569,7 @@ export class Game implements ReshapeHost {
         break;
       case 'sim': {
         this.acc = 0;
+        this.stepFrom = [];
         this.potted = [];
         this.scratched = false;
         this.scratchPocket = null;
@@ -582,6 +613,23 @@ export class Game implements ReshapeHost {
         break;
     }
     this.events.emit('phase', { from, to });
+  }
+
+  /** How far the clock is into the next physics step, 0..1, while balls are rolling; else null. */
+  get stepBlend(): number | null {
+    return this.simulating && !this.world.stopped && this.stepFrom.length === 2 * this.balls.length
+      ? Math.min(1, this.acc / H)
+      : null;
+  }
+
+  private step(): void {
+    this.evs.length = 0;
+    this.balls.forEach((b, i) => {
+      this.stepFrom[2 * i] = b.x;
+      this.stepFrom[2 * i + 1] = b.y;
+    });
+    this.stepFrom.length = 2 * this.balls.length;
+    stepWorld(this.world, H, this.evs);
   }
 
   /** Advance by one frame of real time. */
@@ -702,8 +750,7 @@ export class Game implements ReshapeHost {
     this.acc += dt;
     let steps = 0;
     while (this.acc >= H && steps < 48) {
-      this.evs.length = 0;
-      stepWorld(this.world, H, this.evs);
+      this.step();
       for (const e of this.evs) this.onPhys(e);
       this.acc -= H;
       steps++;
@@ -850,7 +897,8 @@ export class Game implements ReshapeHost {
       score: this.score,
       left: this.objectsLeft,
     });
-    if (this.verdict) this.enter('over');
+    const daily = this.rules.mode === 'daily';
+    if (this.verdict || (daily && this.dailyDone)) this.enter('over');
     else if (this.scratched && (this.rules.mode !== 'free' || this.objectsLeft > 0)) this.enter('respawn');
     else this.nextTurn();
   }
@@ -935,6 +983,7 @@ export class Game implements ReshapeHost {
     );
     this.world = world;
     this.acc = 0;
+    this.stepFrom = [];
     this.enter('replay');
     const cue = this.cue;
     this.events.emit('strike', { power: r.src.shot.p / 1000, x: cue.x, y: cue.y, dx, dy, speed });
@@ -954,8 +1003,7 @@ export class Game implements ReshapeHost {
     }
     this.acc += dt;
     for (let steps = 0; this.acc >= H && steps < 48; steps++) {
-      this.evs.length = 0;
-      stepWorld(this.world, H, this.evs);
+      this.step();
       for (const e of this.evs) this.events.emit('phys', e);
       this.acc -= H;
       if (this.world.stopped) {
@@ -975,6 +1023,7 @@ export class Game implements ReshapeHost {
     this.aim = r.aim;
     this.world = r.world;
     this.acc = 0;
+    this.stepFrom = [];
     const from = this.phase;
     this.phase = r.phase;
     // Past any intro animations of the phase it returns to.
@@ -1055,7 +1104,9 @@ export class Game implements ReshapeHost {
     const score = this.score;
     const classic = this.rules.mode === 'classic';
     const v = this.verdict;
-    const result: 'win' | 'fail' = classic && v?.result === 'fail' ? 'fail' : 'win';
+    // Sinking nothing at all in the Daily flips the table too.
+    const blank = this.rules.mode === 'daily' && this.tally === 0;
+    const result: 'win' | 'fail' = blank || (classic && v?.result === 'fail') ? 'fail' : 'win';
     let stars = 0;
     let isBest = false;
     if (classic) {
@@ -1073,7 +1124,7 @@ export class Game implements ReshapeHost {
           recordWin(this.levelId, stars, score);
         }
       }
-    } else {
+    } else if (this.rules.mode === 'free') {
       // Free Play bests: fewest strokes, then most style.
       isBest = beats(
         score,
@@ -1094,6 +1145,7 @@ export class Game implements ReshapeHost {
       shotLimit: this.rules.shotLimit,
       tokensSpent: this.tokensSpent,
       score,
+      tally: this.tally,
       shots: this.shots,
       penalties: this.penalties,
       par: this.par,

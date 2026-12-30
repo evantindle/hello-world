@@ -6,6 +6,7 @@ import type { Fx } from '../fx/fx';
 import type { Game } from '../game/game';
 import type { Ball } from '../physics/world';
 import type { Camera } from './camera';
+import { halftone, press, stamp, type Stamp } from './comic';
 
 const HOP_START = 0.35;
 
@@ -46,7 +47,7 @@ export function hopState(game: Game): { x: number; y: number; h: number; k: numb
 export function drawBallShadows(ctx: CanvasRenderingContext2D, game: Game, fx: Fx, cam: Camera): void {
   // Shadows fall down-right on screen whatever the camera rotation.
   const { x: ox, y: oy } = cam.screenToWorldDir(6, 9);
-  ctx.fillStyle = 'rgba(10,4,26,0.34)';
+  ctx.fillStyle = 'rgba(10,4,26,0.5)';
   ctx.beginPath();
   for (const b of game.balls) {
     if (!b.active) continue;
@@ -64,6 +65,81 @@ export function drawBallShadows(ctx: CanvasRenderingContext2D, game: Game, fx: F
     ctx.globalAlpha = 1;
   }
   void fx;
+}
+
+/** Everything over a ball's own colour: a dotted shadow, a shine, and an outline heavier below. */
+function glossStamp(): Stamp {
+  const size = 2 * R + 12;
+  return stamp('gloss', size, size, (c) => {
+    // The shadow: what is left of the ball outside a circle shifted toward the light.
+    const crescent = (dx: number, r: number) => {
+      c.beginPath();
+      c.arc(0, 0, R, 0, TAU);
+      c.moveTo(-dx + r, -dx);
+      c.arc(-dx, -dx, r, 0, TAU);
+    };
+    c.save();
+    c.beginPath();
+    c.arc(0, 0, R, 0, TAU);
+    c.clip();
+    crescent(R * 0.24, R * 0.92);
+    c.fillStyle = halftone(c, 'rgba(28,18,51,0.5)', 4.6, 1.35);
+    c.fill('evenodd');
+    crescent(R * 0.2, R * 1.04);
+    c.fillStyle = 'rgba(28,18,51,0.42)';
+    c.fill('evenodd');
+    c.restore();
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    c.beginPath();
+    c.ellipse(-R * 0.4, -R * 0.45, R * 0.3, R * 0.16, -0.72, 0, TAU);
+    c.fill();
+    c.beginPath();
+    c.arc(-R * 0.02, -R * 0.68, R * 0.075, 0, TAU);
+    c.fill();
+    c.fillStyle = COLORS.ink;
+    c.beginPath();
+    c.arc(0.9, 1.1, R + 2.5, 0, TAU);
+    c.moveTo(R - 1.4, 0);
+    c.arc(0, 0, R - 1.4, 0, TAU, true);
+    c.fill();
+  });
+}
+
+/** Fast balls drag a tapering streak with an ink edge, and a couple of speed lines. */
+export function drawBallTrails(ctx: CanvasRenderingContext2D, game: Game, fx: Fx): void {
+  if (!game.simulating) return;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const b of game.balls) {
+    const t = fx.balls.get(b.id).trail;
+    const n = t.length / 2;
+    if (!b.active || n < 2) continue;
+    const base = b.kind === 'cue' ? COLORS.cue : (VARIANT_COLORS[b.variant] ?? b.color);
+    // Down one side and back up the other, from the ball to a point.
+    const left: number[] = [];
+    const right: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const x = t[2 * i]!;
+      const y = t[2 * i + 1]!;
+      const nx = (i + 1 < n ? t[2 * i + 2]! : b.x) - x;
+      const ny = (i + 1 < n ? t[2 * i + 3]! : b.y) - y;
+      const l = Math.hypot(nx, ny) || 1;
+      const w = (R * 0.82 * (i + 0.2)) / n;
+      left.push(x - (ny / l) * w, y + (nx / l) * w);
+      right.push(x + (ny / l) * w, y - (nx / l) * w);
+    }
+    ctx.beginPath();
+    ctx.moveTo(left[0]!, left[1]!);
+    for (let i = 1; i < n; i++) ctx.lineTo(left[2 * i]!, left[2 * i + 1]!);
+    ctx.lineTo(b.x, b.y);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(right[2 * i]!, right[2 * i + 1]!);
+    ctx.closePath();
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = COLORS.ink;
+    ctx.stroke();
+    ctx.fillStyle = shade(base, 0.35);
+    ctx.fill();
+  }
 }
 
 export function drawBalls(ctx: CanvasRenderingContext2D, game: Game, fx: Fx, cam: Camera): void {
@@ -146,16 +222,10 @@ export function drawBall(
   const base = b.kind === 'cue' ? COLORS.cue : (VARIANT_COLORS[b.variant] ?? b.color);
   ctx.beginPath();
   ctx.arc(0, 0, R, 0, TAU);
-  ctx.fillStyle = shade(base, -0.28);
+  ctx.fillStyle = base;
   ctx.fill();
   ctx.save();
   ctx.clip();
-  ctx.rotate(up);
-  ctx.beginPath();
-  ctx.arc(-R * 0.14, -R * 0.16, R * 0.93, 0, TAU);
-  ctx.fillStyle = base;
-  ctx.fill();
-  ctx.rotate(-up);
   if (b.kind === 'object') drawDecals(ctx, b, f, up);
   if (b.variant === 'bowling') {
     // Finger holes ride round with the ball.
@@ -172,22 +242,10 @@ export function drawBall(
   }
   ctx.restore();
 
-  ctx.save();
+  // Shading, shine and the ink outline, stamped on (lit from the top left of the screen).
   ctx.rotate(up);
-  ctx.beginPath();
-  ctx.ellipse(-R * 0.36, -R * 0.43, R * 0.3, R * 0.17, -0.65, 0, TAU);
-  ctx.fillStyle = 'rgba(255,255,255,0.85)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(-R * 0.06, -R * 0.6, R * 0.065, 0, TAU);
-  ctx.fill();
-  ctx.restore();
-
-  ctx.beginPath();
-  ctx.arc(0, 0, R, 0, TAU);
-  ctx.lineWidth = 3.2;
-  ctx.strokeStyle = COLORS.ink;
-  ctx.stroke();
+  press(ctx, glossStamp());
+  ctx.rotate(-up);
 
   if (b.kind === 'cue') drawFace(ctx, f, fx, game, up);
   else if (b.variant !== 'normal') drawVariant(ctx, b, fx, up);

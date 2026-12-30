@@ -76,6 +76,8 @@ async function pipe(
 /** Links longer than this are not worth trusting (or decompressing). */
 const MAX_CODE = 24_000;
 const MAX_JSON = 200_000;
+/** Long enough for a remix's name with all its twists. */
+const MAX_NAME = 120;
 
 export async function encodeShot(s: SharedShot): Promise<string> {
   const json = new TextEncoder().encode(JSON.stringify(s));
@@ -112,7 +114,7 @@ export function codeFromHash(hash: string): string | null {
 
 // ---------------------------------------------------------------- checking a link
 
-const MODES: readonly Mode[] = ['free', 'classic', 'toybox', 'viewer'];
+const MODES: readonly Mode[] = ['free', 'classic', 'toybox', 'daily', 'viewer'];
 const PART_KINDS = [
   'stub',
   'arc',
@@ -183,7 +185,7 @@ function isBall(b: unknown): boolean {
 function isSharedShot(s: unknown): s is SharedShot {
   if (!isObj(s) || s['v'] !== 1 || !num(s['pv']) || !str(s['mode']) || !MODES.includes(s['mode'] as Mode))
     return false;
-  if (!(s['name'] === null || str(s['name'], 40))) return false;
+  if (!(s['name'] === null || str(s['name'], MAX_NAME))) return false;
   if (!int(s['stroke'], 1, 1e6) || !num(s['aim'], 10) || !int(s['postHash'], 0, 0xffffffff)) return false;
   const shot = s['shot'];
   if (!isObj(shot) || !num(shot['dx']) || !num(shot['dy']) || !int(shot['p'], 0, 1000)) return false;

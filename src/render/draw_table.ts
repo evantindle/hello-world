@@ -6,6 +6,7 @@ import type { Game } from '../game/game';
 import { listHandles } from '../game/reshape';
 import type { Pocket, RailMaterial, Table } from '../geom/table';
 import type { Camera } from './camera';
+import { halftone } from './comic';
 
 export interface P {
   x: number;
@@ -126,6 +127,17 @@ function dotPattern(ctx: CanvasRenderingContext2D, scale: number): CanvasPattern
   return pattern;
 }
 
+const SHADE = '#14976f';
+
+/** Stroke widths and the dot sizes that go with them. */
+const FULL_SHADE = [
+  [190, 1.2],
+  [128, 1.9],
+  [72, 2.7],
+] as const;
+const ROUGH_SHADE = [[110, 2.3]] as const;
+
+/** The whole table, painted from scratch. */
 export function drawTableBody(
   ctx: CanvasRenderingContext2D,
   game: Game,
@@ -133,26 +145,65 @@ export function drawTableBody(
   vt: VisualTable,
   cam: Camera,
 ): void {
-  // Drop shadow, down-right on screen whatever the camera rotation.
+  drawTableShadow(ctx, vt, cam);
+  drawTableTop(ctx, game, fx, vt, cam, () => drawFeltShade(ctx, vt, cam));
+}
+
+/** A hard ink shadow, down-right on screen whatever the camera rotation. */
+export function drawTableShadow(ctx: CanvasRenderingContext2D, vt: VisualTable, cam: Camera): void {
   ctx.save();
-  const sh = cam.screenToWorldDir(16, 26);
-  ctx.translate(sh.x, sh.y);
-  tracePath(ctx, vt);
   ctx.lineJoin = 'round';
-  ctx.fillStyle = 'rgba(8,2,22,0.38)';
-  ctx.fill();
+  const o = cam.screenToWorldDir(16, 22);
+  ctx.translate(o.x, o.y);
+  tracePath(ctx, vt);
   ctx.lineWidth = 2 * RAIL_W + 14;
-  ctx.strokeStyle = 'rgba(8,2,22,0.38)';
-  ctx.stroke();
-  ctx.lineWidth = 2 * RAIL_W + 34;
-  ctx.strokeStyle = 'rgba(8,2,22,0.14)';
+  ctx.strokeStyle = 'rgba(12,4,28,0.85)';
   ctx.stroke();
   ctx.restore();
+}
 
+/**
+ * Shading on the felt in Ben-Day dots: bigger and bigger toward the rails, heaviest along the
+ * sides the light comes from. (Three widths of stroke over one grid of dots, so it fits any shape
+ * the table is bent into.) A `rough` one is a single stroke: it has to be redone every frame while
+ * the table is being bent.
+ */
+export function drawFeltShade(
+  ctx: CanvasRenderingContext2D,
+  vt: VisualTable,
+  cam: Camera,
+  rough = false,
+): void {
+  ctx.save();
+  tracePath(ctx, vt);
+  ctx.clip();
+  const o = cam.screenToWorldDir(16, 20);
+  ctx.lineJoin = 'round';
+  for (const [width, r] of rough ? ROUGH_SHADE : FULL_SHADE) {
+    ctx.save();
+    ctx.translate(o.x, o.y);
+    tracePath(ctx, vt);
+    ctx.restore();
+    ctx.lineWidth = width;
+    ctx.strokeStyle = halftone(ctx, SHADE, 10, r);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/** Rails, felt and cushions. `shade` puts the shading on the felt. */
+export function drawTableTop(
+  ctx: CanvasRenderingContext2D,
+  game: Game,
+  fx: Fx,
+  vt: VisualTable,
+  cam: Camera,
+  shade: () => void,
+): void {
   // Wooden rail: layered strokes centred on the outline; the felt later covers the inner half.
   tracePath(ctx, vt);
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 2 * RAIL_W + 9;
+  ctx.lineWidth = 2 * RAIL_W + 14;
   ctx.strokeStyle = COLORS.ink;
   ctx.stroke();
   ctx.lineWidth = 2 * RAIL_W + 1;
@@ -164,31 +215,27 @@ export function drawTableBody(
   ctx.lineWidth = 2 * RAIL_W - 22;
   ctx.strokeStyle = COLORS.woodLight;
   ctx.stroke();
-  ctx.lineWidth = 2 * RAIL_W - 28;
+  ctx.lineWidth = 2 * RAIL_W - 30;
   ctx.strokeStyle = COLORS.wood;
   ctx.stroke();
+  // Pen strokes for the grain.
+  ctx.lineWidth = 2 * RAIL_W - 36;
+  ctx.strokeStyle = COLORS.woodDark;
+  ctx.lineCap = 'butt';
+  ctx.setLineDash([2.4, 61, 2.4, 8, 2.4, 97]);
+  ctx.stroke();
+  ctx.setLineDash([]);
 
-  // Felt.
-  let cx = 0;
-  let cy = 0;
-  for (const p of vt.pts) {
-    cx += p.x;
-    cy += p.y;
-  }
-  cx /= vt.n;
-  cy /= vt.n;
-  const g = ctx.createRadialGradient(cx - 60, cy - 70, 40, cx, cy, 720);
-  g.addColorStop(0, COLORS.feltLight);
-  g.addColorStop(0.5, COLORS.felt);
-  g.addColorStop(1, COLORS.feltDark);
+  // Felt: flat colour, shaded with dots.
   tracePath(ctx, vt);
-  ctx.fillStyle = g;
+  ctx.fillStyle = COLORS.felt;
   ctx.fill();
+  shade();
 
   // Felt dots, warped by the jelly so the cloth visibly stretches (a plain pattern while it is
   // still).
   const warp = fx.jelly.active;
-  const still = warp ? null : dotPattern(ctx, cam.scale * cam.dpr);
+  const still = warp ? null : dotPattern(ctx, cam.homeScale);
   if (still) {
     tracePath(ctx, vt);
     ctx.fillStyle = still;
@@ -292,7 +339,7 @@ export function drawTableBody(
 
   // Crisp ink line where felt meets wood.
   tracePath(ctx, vt);
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.strokeStyle = COLORS.ink;
   ctx.stroke();
 
@@ -552,13 +599,13 @@ function drawHole(
   ctx.arc(x, y, rr + 5, 0, TAU);
   ctx.fillStyle = COLORS.holeRim;
   ctx.fill();
-  const g = ctx.createRadialGradient(x - rr * 0.25, y - rr * 0.3, rr * 0.05, x, y, rr);
-  g.addColorStop(0, '#000000');
-  g.addColorStop(0.72, '#0c0619');
-  g.addColorStop(1, '#2d1846');
   ctx.beginPath();
   ctx.arc(x, y, rr, 0, TAU);
-  ctx.fillStyle = g;
+  ctx.fillStyle = '#35205f';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(x, y, rr - 5, 0, TAU);
+  ctx.fillStyle = '#0a0416';
   ctx.fill();
   if (hunger <= 0) return;
   // Hungry pockets grow teeth. The hungrier, the bigger and the chattier.

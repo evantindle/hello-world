@@ -68,30 +68,41 @@ body {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 300vmax;
-  height: 300vmax;
-  margin: -150vmax 0 0 -150vmax;
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax 0 0 -75vmax;
   background: repeating-conic-gradient(
     var(--bg-ray) 0deg 11deg,
     transparent 11.4deg 22.1deg,
     var(--bg-ray) 22.5deg
   );
-  animation: rays 160s linear infinite;
 }
 
+/* The page behind the table never moves: a big moving layer costs phones frames. */
+#backdrop::before,
 #backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
-  background:
-    radial-gradient(ellipse at center, rgba(12, 4, 28, 0) 38%, rgba(12, 4, 28, 0.65) 100%),
-    radial-gradient(circle at center, rgba(255, 176, 96, 0.26), rgba(255, 176, 96, 0) 60vmax);
 }
 
-@keyframes rays {
-  to {
-    transform: rotate(360deg);
-  }
+#backdrop::before {
+  z-index: 1;
+  background:
+    radial-gradient(ellipse at center, rgba(12, 4, 28, 0) 38%, rgba(12, 4, 28, 0.55) 100%),
+    radial-gradient(circle at center, rgba(255, 93, 143, 0.3), rgba(255, 93, 143, 0) 60vmax);
+}
+
+/* Ben-Day dots, swelling toward the corners: a dot pattern through a soft mask, one size over
+   another. */
+#backdrop::after {
+  z-index: 2;
+  --dot: rgba(12, 4, 28, 0.55);
+  background:
+    radial-gradient(circle, var(--dot) 2.2px, transparent 2.8px) 0 0 / 14px 14px,
+    radial-gradient(circle, var(--dot) 2.2px, transparent 2.8px) 7px 7px / 14px 14px;
+  -webkit-mask-image: radial-gradient(ellipse at center, transparent 35%, #000 95%);
+  mask-image: radial-gradient(ellipse at center, transparent 35%, #000 95%);
 }
 
 #world {
@@ -276,8 +287,10 @@ body {
 
 .icon-btn:active,
 .btn:active {
-  transform: translateY(3px);
+  transform: translateY(4px);
   box-shadow: 0 1px 0 var(--ink);
+  /* Down at once under the finger; it eases back up. */
+  transition: none;
 }
 
 /* ------------------------------------------------------------------ hunger badge */
@@ -341,7 +354,66 @@ body {
   -webkit-text-stroke: 3px var(--ink);
   paint-order: stroke fill;
   text-shadow: 0 6px 0 var(--ink);
+  position: relative;
+  padding: 0.28em 0.9em 0.2em;
+  will-change: transform, opacity;
   animation: banner 1.15s forwards;
+}
+
+/* A torn slab of colour behind the word, on a bigger one of ink. */
+.banner-text:not(.flip)::before,
+.banner-text:not(.flip)::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  clip-path: polygon(
+    0 18%,
+    6% 26%,
+    4% 0,
+    22% 10%,
+    40% 2%,
+    58% 9%,
+    79% 0,
+    84% 12%,
+    100% 6%,
+    95% 38%,
+    100% 62%,
+    94% 68%,
+    97% 100%,
+    76% 90%,
+    60% 98%,
+    41% 91%,
+    21% 100%,
+    16% 88%,
+    1% 95%,
+    5% 60%
+  );
+}
+
+.banner-text:not(.flip)::before {
+  z-index: -2;
+  inset: -7px -9px -10px -7px;
+  background: var(--ink);
+}
+
+.banner-text:not(.flip)::after {
+  background:
+    radial-gradient(circle, rgba(28, 18, 51, 0.3) 2px, transparent 2.6px) 0 0 / 9px 9px,
+    var(--hot);
+}
+
+.banner-text.bend::after {
+  background-color: var(--purple) !important;
+}
+
+/* The shot is on: out of the way quickly. */
+.banner-text.smack {
+  animation-duration: 0.7s;
+}
+
+.banner-text.smack::after {
+  background-color: var(--yellow) !important;
 }
 
 .banner-text.bend {
@@ -390,51 +462,36 @@ body {
 }
 
 .toast {
+  /* A narrator's caption box. */
+  max-width: calc(100vw - 40px);
+  padding: 5px 16px 2px;
+  border: 3px solid var(--ink);
+  background: #8dff9e;
+  color: var(--ink);
+  box-shadow: 4px 5px 0 var(--ink);
   font-family: var(--display);
-  font-size: clamp(26px, 4.2vw, 48px);
-  letter-spacing: 1.5px;
-  color: #8dff9e;
-  -webkit-text-stroke: 2.5px var(--ink);
-  paint-order: stroke fill;
-  text-shadow: 0 5px 0 var(--ink);
+  font-size: clamp(18px, 2.6vw, 32px);
+  letter-spacing: 1.2px;
+  line-height: 1.1;
+  text-align: center;
+  will-change: transform, opacity;
   animation: toast 2.1s forwards;
 }
 
 .toast.bad {
-  color: #ff7a8f;
+  background: #ff7a8f;
 }
 
 .toast.meh {
-  font-family: var(--ui);
-  font-weight: 700;
-  font-size: clamp(16px, 2.2vw, 24px);
-  letter-spacing: 0;
-  color: var(--cream);
-  -webkit-text-stroke: 0;
-  text-shadow:
-    0 2px 0 var(--ink),
-    0 0 12px rgba(0, 0, 0, 0.5);
-  font-style: italic;
+  background: var(--cream);
+  font-size: clamp(16px, 2.2vw, 22px);
+  letter-spacing: 0.6px;
 }
 
 .toast.wow {
-  background: linear-gradient(90deg, #ff4d6d, #ffd23f, #06d6a0, #3a86ff, #8e44ec, #ff4d6d);
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-stroke: 2px var(--ink);
-  text-shadow: none;
-  filter: drop-shadow(0 5px 0 var(--ink));
-  animation:
-    toast 2.1s forwards,
-    rainbow 0.8s linear infinite;
-}
-
-@keyframes rainbow {
-  to {
-    background-position: 200% 0;
-  }
+  background:
+    radial-gradient(circle, rgba(255, 93, 143, 0.5) 1.8px, transparent 2.4px) 0 0 / 8px 8px,
+    var(--yellow);
 }
 
 @keyframes toast {
@@ -737,6 +794,13 @@ body {
   fill: var(--cream);
   stroke: var(--ink);
   stroke-width: 4;
+  transition: fill 0.12s;
+}
+
+/* The power just clicked into a notch. */
+.dial.notch .dial-knob {
+  fill: var(--yellow);
+  stroke-width: 6;
 }
 
 .dial .shoot {
@@ -1898,6 +1962,152 @@ body {
   }
 }
 
+/* ------------------------------------------------------------------ the Daily */
+
+#hud.daily .intro-teach {
+  margin-bottom: 10px;
+}
+
+.btn.big.mode.daily {
+  width: min(100%, 580px);
+  margin: 0 calc((100% - min(100%, 580px)) / 2);
+  background: var(--hot);
+}
+
+#hud.daily .icon-btn[aria-label='New game'] {
+  display: none;
+}
+
+.daily-card {
+  padding: 14px 26px 18px;
+}
+
+.daily-card .over-kicker {
+  font-size: clamp(28px, 5vw, 36px);
+}
+
+.daily-card .over-score .big {
+  font-size: clamp(64px, 10vw, 88px);
+}
+
+.daily-card .over-rank {
+  font-size: clamp(22px, 4vw, 28px);
+}
+
+.over-rank.flipped {
+  font-family: system-ui, 'Segoe UI Symbol', 'Noto Sans', sans-serif;
+  letter-spacing: 0;
+}
+
+.dc-house {
+  margin-top: 8px;
+  font-weight: 600;
+}
+
+.dc-hits {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+}
+
+.dc-hit {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+}
+
+.dc-hit i {
+  width: 12px;
+  height: 12px;
+  border: 2px dashed rgba(43, 24, 80, 0.45);
+  border-radius: 50%;
+}
+
+.dc-hit i.on {
+  border: 2px solid var(--ink);
+  background: var(--pink);
+}
+
+.dc-hit b {
+  font-size: 13px;
+  line-height: 1;
+  color: #b4441e;
+}
+
+.dc-stats {
+  display: flex;
+  justify-content: center;
+  gap: 18px;
+  margin: 10px 0 4px;
+}
+
+.dc-stats div {
+  display: grid;
+  line-height: 1.1;
+}
+
+.dc-stats b {
+  font-family: var(--display);
+  font-size: 26px;
+  font-weight: 400;
+}
+
+.dc-stats span {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.dc-spread {
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(11, 1fr);
+  gap: 4px;
+  max-width: 300px;
+  margin: 6px auto 8px;
+  padding: 0;
+}
+
+.dc-spread li {
+  display: grid;
+  grid-template-rows: 44px auto;
+  align-items: end;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.dc-spread i {
+  min-height: 3px;
+  border-radius: 4px 4px 0 0;
+  background: #b9a6d6;
+}
+
+.dc-spread .now i {
+  background: var(--pink);
+}
+
+.dc-next {
+  font-weight: 600;
+}
+
+.dc-next b {
+  font-variant-numeric: tabular-nums;
+}
+
+.dc-links {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+#hud .dc-links .watch-link {
+  margin: 12px 0 0;
+}
+
 /* ------------------------------------------------------------------ Toy Box, replays, sharing */
 
 .btn.toybox {
@@ -2195,6 +2405,45 @@ body {
 
 /* Landscape phones: the table leaves free space at the sides, so the controls move there. */
 @media (max-height: 500px) and (min-aspect-ratio: 16/10) {
+  /* Ways to play first, how to play below; and the Daily's card without its chart. */
+  .title-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .logo {
+    font-size: 58px;
+  }
+  .title-card .steps {
+    order: 1;
+    margin-top: 20px;
+  }
+  .daily-card {
+    padding: 6px 26px 10px;
+  }
+  .daily-card .over-score .big {
+    font-size: 52px;
+  }
+  .daily-card .over-score .unit {
+    font-size: 20px;
+  }
+  .daily-card .over-rank {
+    font-size: 20px;
+  }
+  .daily-card .over-style,
+  .dc-house,
+  .dc-spread {
+    display: none;
+  }
+  .daily-card .dc-hits {
+    margin: 10px 0 2px;
+  }
+  .dc-stats {
+    margin: 4px 0 2px;
+  }
+  #hud .dc-links .watch-link {
+    margin-top: 6px;
+  }
   .rack {
     display: none;
   }

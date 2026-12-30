@@ -13,7 +13,9 @@ export type ParticleKind =
   | 'yolk'
   | 'feather'
   /** A ball-sized blob shrinking to nothing (a ball diving into a portal). */
-  | 'blip';
+  | 'blip'
+  /** The spiky flash of something being hit hard. */
+  | 'impact';
 
 export interface Particle {
   kind: ParticleKind;
@@ -174,6 +176,11 @@ export class Particles {
         color,
       });
     }
+  }
+
+  /** A spiky flash where something got hit, about `size` across. */
+  impact(x: number, y: number, size: number, rand: () => number, color = COLORS.knob, life = 0.13): void {
+    this.spawn({ kind: 'impact', x, y, size, life, color, drag: 0, rot: rand() * 6, vr: 0 });
   }
 
   ring(x: number, y: number, size: number, color: string, life = 0.45): void {

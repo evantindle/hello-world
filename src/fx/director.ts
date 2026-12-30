@@ -1,4 +1,5 @@
 import { BLACKHOLE_CORE, COLORS, R, TABLE_H, TABLE_W } from '../config';
+import { platform } from '../platform/platform';
 import type { Sfx } from '../audio/sfx';
 import type { Game } from '../game/game';
 import { PEGS } from '../game/spin';
@@ -114,7 +115,7 @@ export class Director {
       if (
         to === 'spin' &&
         game.shots === 0 &&
-        game.rules.mode === 'free' &&
+        (game.rules.mode === 'free' || game.rules.mode === 'daily') &&
         game.tableName &&
         game.tableName !== 'THE CLASSIC'
       ) {
@@ -254,10 +255,23 @@ export class Director {
       const cy = y - dy * R;
       fx.particles.sparks(cx, cy, -dx, -dy, 10 + Math.round(power * 10), 500 + power * 500, r);
       fx.particles.ring(cx, cy, 80 + power * 80, '#fffaf0');
+      fx.particles.impact(cx, cy, 90 + power * 130, r, '#ffd23f', 0.16);
+      platform.thump(power);
+      if (power > 0.5) {
+        fx.hitStop = 0.025 + 0.035 * power;
+        fx.focusOnHit(x, y, 0.12 + 0.12 * power);
+      }
       fx.balls.squash(0, dx, dy, 0.25 + power * 0.2);
       fx.balls.setMood(0, 'squeeze', 0.35);
       const word = power > 0.85 ? 'THWACK!!' : power > 0.5 ? 'SMACK!' : power > 0.2 ? 'bonk' : 'tap.';
-      pop(word, cx - dx * 40, cy - dy * 40 - 20, { size: 34 + power * 30, color: '#fff3b0', force: true });
+      // Behind the ball, so the word never covers where it is going.
+      const back = 60 + power * 90;
+      pop(word, cx - dx * back, cy - dy * back, {
+        size: 34 + power * 20,
+        color: '#fff3b0',
+        life: 0.7,
+        force: true,
+      });
     });
 
     ev.on('phys', (e) => {
@@ -271,6 +285,7 @@ export class Director {
           if (s > 500)
             fx.particles.sparks(e.x, e.y, -e.ny, e.nx, 3 + Math.round(s / 400), s * 0.35, r, '#fffbe0');
           if (s > 900) fx.particles.stars(e.x, e.y, 3, s * 0.18, r);
+          if (s > 550) fx.particles.impact(e.x, e.y, Math.min(150, 40 + s * 0.06), r, '#fff3b0');
           // The break: many hits at once become one giant word.
           const t = this.now;
           this.hits.push(t);
@@ -279,6 +294,10 @@ export class Director {
             this.blammed = true;
             pop('KA-BLAMMO!!', e.x, e.y - 30, { size: 64, color: '#ff8fd0', force: true, life: 1.2 });
             this.cam.addShake(0.45);
+            fx.hitStop = 0.07;
+            fx.focusOnHit(e.x, e.y, 0.3);
+            fx.particles.impact(e.x, e.y, 260, r, '#ffd23f', 0.2);
+            platform.thump(1);
             fx.particles.stars(e.x, e.y, 10, 380, r);
             break;
           }
@@ -327,6 +346,7 @@ export class Director {
           fx.balls.sink(b, p.x, p.y, hr, e.vx, e.vy);
           fx.chomp.set(p.vid, 0.35);
           fx.particles.ring(p.x, p.y, 110, b.kind === 'cue' ? '#ff4d6d' : '#fff3b0');
+          platform.thump(0.5);
           const lx = p.x + p.inx * 70;
           const ly = p.y + p.iny * 70;
           if (b.kind === 'cue') {
@@ -431,6 +451,10 @@ export class Director {
           fx.particles.sparks(e.x, e.y, 0, -1, 26, 900, r, '#ffb347');
           fx.particles.dust(e.x, e.y, 16, 420, r, '#555a70');
           fx.flash = 0.6;
+          fx.hitStop = 0.08;
+          fx.focusOnHit(e.x, e.y, 0.35);
+          fx.particles.impact(e.x, e.y, 420, r, '#ff8a1f', 0.24);
+          platform.thump(1);
           this.cam.addShake(0.8);
           break;
         }
@@ -523,7 +547,7 @@ export class Director {
       const k = res.potted.length;
       if (res.scratch && res.penalty) {
         sfx.trombone();
-        hud.toast('SCRATCH! +1', 'bad');
+        hud.toast(game.rules.mode === 'daily' ? 'SCRATCH! -1' : 'SCRATCH! +1', 'bad');
       } else if (res.scratch) hud.toast('IN YOU GO!', 'wow');
       if (k >= 2) {
         hud.toast(k === 2 ? 'DOUBLE GULP!' : k === 3 ? 'TRIPLE GULP!' : `MEGA GULP ×${k}!`, 'wow');
@@ -769,7 +793,7 @@ export class Director {
     }
     if (k >= 4) fx.fireworks = Math.max(fx.fireworks, 2.2);
     if (k >= 5) {
-      this.hud.showBanner('TABLE WIZARD!', 'smack');
+      this.hud.showBanner('TABLE WIZARD!', 'bend');
       fx.confettiRain = Math.max(fx.confettiRain, 2.5);
       this.sfx.fanfare();
     }

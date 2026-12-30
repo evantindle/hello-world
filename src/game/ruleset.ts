@@ -9,7 +9,7 @@ export type ReshapeLimits =
   | { kind: 'tokens'; tokens: number; reach: number }
   | { kind: 'free' };
 
-export type Mode = 'free' | 'classic' | 'toybox' | 'viewer';
+export type Mode = 'free' | 'classic' | 'toybox' | 'daily' | 'viewer';
 
 /** A Classic level's objective. Ball references are ball numbers. */
 export type Goal =
@@ -31,12 +31,12 @@ export interface StarCond {
   flag?: 'noScratch' | 'eggIntact';
 }
 
-/** Everything that differs between Free Play, Classic, Toy Box and the replay viewer. */
+/** Everything that differs between Free Play, Classic, the Daily, Toy Box and the replay viewer. */
 export interface Ruleset {
   mode: Mode;
   angles: AngleSource;
   reshape: ReshapeLimits;
-  /** Strokes allowed (Classic), or null for no limit. */
+  /** Strokes allowed (Classic, the Daily), or null for no limit. */
   shotLimit: number | null;
   /** Pockets grow after dry shots. */
   hunger: boolean;
@@ -83,6 +83,17 @@ export const FREE_RULES: Readonly<Ruleset> = {
   english: true,
   preview: 'chain',
   arrows: 'free',
+};
+
+/**
+ * The Daily: one table a day, three hits, sink as many as you can. Free Play's toys and bending,
+ * with the three angles fixed for everyone (and the next one shown, so a hit can set up the next).
+ */
+export const DAILY_RULES: Readonly<Ruleset> = {
+  ...FREE_RULES,
+  mode: 'daily',
+  shotLimit: 3,
+  par: null,
 };
 
 /** Toy Box: no limits, no score, every toy. */

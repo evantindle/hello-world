@@ -21,7 +21,7 @@ export interface Solution {
 
 const DT = 1 / 60;
 
-function runUntil(g: Game, pred: () => boolean, maxSeconds = 120): boolean {
+export function runUntil(g: Game, pred: () => boolean, maxSeconds = 120): boolean {
   for (let t = 0; t < maxSeconds && !pred(); t += DT) {
     if (g.phase === 'spin') g.skipSpin();
     g.update(DT);
@@ -59,16 +59,21 @@ export function playSolution(def: LevelDef, sol: Solution, game = new Game()): G
   return game;
 }
 
+/** A recorded stroke as something playStroke can play. */
+export function strokeOf(r: Pick<TurnRecord, 'edits' | 'shot'>): SolutionStroke {
+  return {
+    edits: structuredClone(r.edits),
+    dial: r.shot.p,
+    ex: r.shot.ex / 100,
+    ey: r.shot.ey / 100,
+  };
+}
+
 /** The strokes of a game so far, as a solution (what the dev tools dump after a win). */
 export function solutionFrom(levelId: string, history: readonly TurnRecord[], stars: number): Solution {
   return {
     level: levelId,
     stars,
-    strokes: history.map((r) => ({
-      edits: structuredClone(r.edits),
-      dial: r.shot.p,
-      ex: r.shot.ex / 100,
-      ey: r.shot.ey / 100,
-    })),
+    strokes: history.map(strokeOf),
   };
 }

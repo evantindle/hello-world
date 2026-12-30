@@ -2,15 +2,17 @@ import { GAME_TITLE } from '../../config';
 import { button, el, setShown, wobbleTitle } from '../dom';
 
 export interface HomeHooks {
+  daily: () => void;
   freePlay: () => void;
   classic: () => void;
   toyBox: () => void;
 }
 
-/** The front door: the logo, how to play, and the two ways in (Free Play and Classic). */
+/** The front door: the logo, how to play, the Daily, and the other ways to play. */
 export class HomeScreen {
   readonly el: HTMLElement;
   private stars: HTMLElement;
+  private daily: HTMLElement;
 
   constructor(hooks: HomeHooks) {
     this.el = el('div', 'overlay title');
@@ -24,6 +26,13 @@ export class HomeScreen {
         <li><span class="step-n">3</span><span><b>Set the power dial</b> and hit <b>SMACK</b>.</span></li>
       </ol>`;
     const modes = el('div', 'modes');
+    const daily = button(
+      'btn big mode daily',
+      '<span class="mode-name">THE DAILY</span><span class="mode-sub"></span>',
+      'The Daily',
+      hooks.daily,
+    );
+    this.daily = daily.querySelector('.mode-sub')!;
     const free = button(
       'btn big play mode',
       '<span class="mode-name">FREE PLAY</span><span class="mode-sub">Clear 10 balls in as few strokes as you can. A new table every game.</span>',
@@ -43,7 +52,7 @@ export class HomeScreen {
       'Toy Box',
       hooks.toyBox,
     );
-    modes.append(free, classic, toys);
+    modes.append(daily, free, classic, toys);
     card.append(modes);
     this.el.append(card);
   }
@@ -51,6 +60,11 @@ export class HomeScreen {
   /** Stars earned so far, shown on the Classic button. */
   setStars(got: number, of: number): void {
     this.stars.textContent = got > 0 ? `★ ${got}/${of}` : '';
+  }
+
+  /** What the Daily button says: how today is going. */
+  setDaily(text: string): void {
+    if (this.daily.textContent !== text) this.daily.textContent = text;
   }
 
   show(on: boolean): void {
